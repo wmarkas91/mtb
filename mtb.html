@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pedal to the Metal - Pro</title>
+<style>
+:root { --primary: #ffcc00; --bg: #000; --surface: #222; --text: #fff; }
+body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', Arial, sans-serif; text-align: center; margin: 0; overflow-x: hidden; }
+.high-viz { --primary: #ffcc00; --bg: #000; --surface: #222; --text: #fff; }
+h1 { margin-top: 20px; font-size: 24px; letter-spacing: 2px; text-transform: uppercase; color: var(--primary); }
+.btn { background: var(--primary); color: #000; padding: 15px; margin: 10px auto; border-radius: 8px; width: 85%; font-size: 18px; border: none; cursor: pointer; font-weight: bold; display: block; text-transform: uppercase; }
+.btn-secondary { background: #333; color: #fff; }
+.timer { font-size: 80px; font-weight: 800; margin: 10px 0; font-variant-numeric: tabular-nums; }
+#workout-text { font-size: 20px; font-weight: 600; min-height: 50px; padding: 0 20px; color: var(--primary); }
+#exercise-img { max-width: 90%; margin: 10px auto; border-radius: 10px; display:block; }
+#settings-panel { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.95); z-index: 100; padding-top: 50px; }
+.setting-row { margin: 20px auto; width: 80%; text-align: left; border-bottom: 1px solid #333; padding-bottom: 10px; }
+#xp-bar { width: 85%; height: 10px; background: #333; margin: 10px auto; border-radius: 5px; }
+#xp-fill { height: 100%; width: 0%; background: var(--primary); transition: width 0.5s; }
+.stats { font-size: 12px; color: #888; text-transform: uppercase; }
+.round-indicator { color: var(--primary); font-weight: bold; font-size: 14px; margin-top: 10px; }
+</style>
+</head>
+<body class="high-viz">
+
+<div id="welcome">
+  <h1>Pedal to the Metal</h1>
+  <p style="color:var(--primary)">20-MINUTE MTB CONDITIONING</p>
+  <button class="btn" onclick="initApp()">Start Training</button>
+  <button class="btn btn-secondary" onclick="toggleSettings(true)">Settings</button>
+</div>
+
+<div id="settings-panel">
+  <h1>Settings</h1>
+  <div class="setting-row">
+    <label>Rest Duration: <span id="restVal">10</span>s</label>
+    <input type="range" min="5" max="30" value="10" style="width:100%" id="restInput" oninput="document.getElementById('restVal').innerText=this.value">
+  </div>
+  <div class="setting-row"><label>Coach Voice: <input type="checkbox" id="voiceToggle" checked></label></div>
+  <div class="setting-row"><label>Hard Mode (+10s): <input type="checkbox" id="hardMode"></label></div>
+  <button class="btn" onclick="toggleSettings(false)">Save and Close</button>
+</div>
+
+<div id="workout-app" style="display:none;">
+  <div class="round-indicator" id="round-text">ROUND 1 / 3</div>
+  <div id="workout-text">Select Day</div>
+  <img id="exercise-img" src="" alt="Exercise Image" />
+  <div class="timer" id="timer">00</div>
+  
+  <div id="controls" style="display:none;">
+    <div style="display:flex; width:85%; margin:auto; gap:10px;">
+        <button class="btn btn-secondary" onclick="prevEx()">Back</button>
+        <button class="btn btn-secondary" onclick="nextEx()">Next</button>
+    </div>
+    <button class="btn" onclick="togglePause()" id="pauseBtn">Pause</button>
+    <button class="btn btn-secondary" id="exitBtn">Exit</button>
+  </div>
+
+  <div id="menu">
+    <button class="btn" onclick="startWorkout(0)">Day 1: Leg Power</button>
+    <button class="btn" onclick="startWorkout(1)">Day 2: Core Stability</button>
+    <button class="btn" onclick="startWorkout(2)">Day 3: Mobility</button>
+    <button class="btn" onclick="startWorkout(3)">Day 4: Upper Body</button>
+    <button class="btn" onclick="startWorkout(4)">Day 5: Full Gas</button>
+  </div>
+  <div id="xp-bar"><div id="xp-fill"></div></div>
+  <p class="stats">Level <span id="level">1</span> • Streak <span id="streak">0</span></p>
+</div>
+
+<script>
+let audioCtx, timer=null, paused=false, remaining=0, isResting=false;
+let workoutIndex=0, exerciseIndex=0, currentRound=1, totalRounds=3;
+
+// Original workouts
+const workoutsRaw = [
+  [ // Day 1: Leg Power
+    {name:'Air Squats – 45s', img:'https://i.imgur.com/pAggAH1.jpg'},
+    {name:'Split Squats – 30s/side', img:'https://i.imgur.com/c28AQ9s.jpg'},
+    {name:'Wall Sit – 45s', img:'https://i.imgur.com/4HorWHd.png'},
+    {name:'Glute Bridges – 45s', img:'https://i.imgur.com/3FtUBme.png'},
+    {name:'Calf Raises – 45s', img:'https://i.imgur.com/FZaoF2M.png'},
+    {name:'Mountain Climbers – 40s', img:'https://i.imgur.com/HOsoinR.png'}
+  ],
+  [ // Day 2: Core Stability
+    {name:'Dead Bug – 50s', img:'https://i.imgur.com/qyZ2Dc8.jpeg'},
+    {name:'Side Plank – 40s/side', img:'https://i.imgur.com/BtZSuJF.png'},
+    {name:'Plank Taps – 50s', img:'https://i.imgur.com/sTmpHZW.png'},
+    {name:'Bird Dog – 45s', img:'https://i.imgur.com/08oaWdA.png'},
+    {name:'Russian Twists – 45s', img:'https://i.imgur.com/LBpa3vi.jpeg'},
+    {name:'Superman – 45s', img:'https://i.imgur.com/oDAGGa0.jpeg'}
+  ],
+  [ // Day 3: Mobility
+    {name:'90/90 Hips – 60s', img:'https://i.imgur.com/NT5ORQ3.jpeg'},
+    {name:'Worlds Greatest Stretch – 60s/side', img:'https://i.imgur.com/KMycf41.jpeg'},
+    {name:'Cat-Cow – 60s', img:'https://i.imgur.com/mOmaUDh.jpeg'},
+    {name:'Deep Squat Hold – 60s', img:'https://i.imgur.com/J20Bn3j.jpeg'},
+    {name:'Cobra Stretch – 60s', img:'https://i.imgur.com/mBASZum.png'}
+  ],
+  [ // Day 4: Upper Body
+    {name:'Push-ups – 45s', img:'https://i.imgur.com/mBASZum.png'},
+    {name:'Chair Dips – 45s', img:'https://i.imgur.com/feDhS2S.jpeg'},
+    {name:'Plank to Push-up – 45s', img:'https://i.imgur.com/o9jo0r8.jpeg'},
+    {name:'Superman – 45s', img:'https://i.imgur.com/tuYF9ZS.jpeg'},
+    {name:'Incline Push-ups – 45s', img:'https://i.imgur.com/6IiYVhx.jpeg'}
+  ],
+  [ // Day 5: Full Gas
+    {name:'Burpees – 40s', img:'https://i.imgur.com/R6UMvz6.png'},
+    {name:'High Knees – 45s', img:'https://i.imgur.com/ZDUW9LK.jpeg'},
+    {name:'Air Squats – 45s', img:'https://i.imgur.com/z4v3AHZ.jpeg'},
+    {name:'Push-ups – 45s', img:'https://i.imgur.com/mBASZum.png'},
+    {name:'Plank – 60s', img:'https://i.imgur.com/RTsM51O.jpeg'},
+    {name:'Jump Lunges – 30s', img:'https://i.imgur.com/RCjAl4V.jpeg'}
+  ]
+];
+
+// Expand /side exercises into Left/Right automatically
+const workouts = workoutsRaw.map(day => {
+  let expanded = [];
+  day.forEach(ex => {
+    if(ex.name.includes('/side')){
+      const baseName = ex.name.replace('–','').replace('/side','').trim();
+      expanded.push({name:`${baseName} – Left Side`, img:ex.img, side:true});
+      expanded.push({name:`${baseName} – Right Side`, img:ex.img, side:true});
+    } else expanded.push(ex);
+  });
+  return expanded;
+});
+
+function initApp() {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    document.getElementById('welcome').style.display = 'none';
+    document.getElementById('workout-app').style.display = 'block';
+    updateXP(0);
+}
+
+function toggleSettings(show){ document.getElementById('settings-panel').style.display = show?'block':'none'; }
+
+// Updated speak function to pronounce properly
+function speak(t){
+    if(!document.getElementById('voiceToggle').checked) return;
+    // Replace long dash with normal dash, add proper spacing, convert 30s to 30 seconds
+    let voiceText = t.replace(/–/g, "-").replace(/\d+s/g, "$1 seconds");
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(voiceText);
+    u.rate=0.9;
+    speechSynthesis.speak(u);
+}
+
+function playBell(){
+    if(!audioCtx) return;
+    const osc=audioCtx.createOscillator(), g=audioCtx.createGain();
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.frequency.value=600; g.gain.exponentialRampToValueAtTime(0.01,audioCtx.currentTime+0.4);
+    osc.start(); osc.stop(audioCtx.currentTime+0.4);
+}
+
+function startWorkout(i){
+    workoutIndex=i; exerciseIndex=0; currentRound=1;
+    document.getElementById('menu').style.display='none';
+    document.getElementById('controls').style.display='block';
+    runExercise();
+}
+
+function runExercise(){
+    isResting=false;
+    let ex=workouts[workoutIndex][exerciseIndex];
+    let time = ex.name.includes('min') ? 60 : parseInt(ex.name.match(/\d+/)) || 30;
+    if(document.getElementById('hardMode').checked) time+=10;
+    document.getElementById('round-text').innerText=`ROUND ${currentRound} / ${totalRounds}`;
+    document.getElementById('workout-text').innerText=ex.name;
+    document.getElementById('exercise-img').src=ex.img;
+    remaining=time;
+    speak(ex.name);
+    startInterval();
+}
+
+function startRest(isLong=false){
+    isResting=true;
+    remaining = isLong ? 60 : parseInt(document.getElementById('restInput').value);
+    if(exerciseIndex + 1 >= workouts[workoutIndex].length){
+        if(currentRound < totalRounds){ currentRound++; exerciseIndex=0; speak("Round complete. One minute water break."); }
+        else { finishWorkout(); return; }
+    } else { exerciseIndex++; let next=workouts[workoutIndex][exerciseIndex]; speak("Rest. Next is " + next.name); document.getElementById('workout-text').innerText="REST - NEXT: "+next.name; document.getElementById('exercise-img').src=next.img; }
+    startInterval();
+}
+
+function startInterval(){
+    clearInterval(timer);
+    timer=setInterval(()=>{
+        if(paused) return;
+        remaining--;
+        document.getElementById('timer').innerText=remaining;
+        if(remaining<=3 && remaining>0) playBell();
+        if(remaining<=0){ clearInterval(timer); playBell(); isResting?runExercise():startRest(); }
+    },1000);
+}
+
+function nextEx(){ clearInterval(timer); isResting?runExercise():startRest(); }
+function prevEx(){ clearInterval(timer); if(exerciseIndex>0) exerciseIndex--; else if(currentRound>1){ currentRound--; exerciseIndex=workouts[workoutIndex].length-1; } runExercise(); }
+
+function finishWorkout(){
+    clearInterval(timer);
+    document.getElementById('workout-text').innerText="SESSION COMPLETE";
+    document.getElementById('timer').innerText="DONE";
+    document.getElementById('menu').style.display='block';
+    document.getElementById('controls').style.display='none';
+    updateXP(100);
+}
+
+function updateXP(v){
+    let xp=(+localStorage.getItem('xp')||0)+v;
+    let lvl=+localStorage.getItem('level')||1;
+    if(xp>=500){ xp=0; lvl++; alert("LEVEL UP"); }
+    localStorage.setItem('xp',xp);
+    localStorage.setItem('level',lvl);
+    document.getElementById('xp-fill').style.width=(xp/500*100)+'%';
+    document.getElementById('level').innerText=lvl;
+}
+
+function togglePause(){ paused=!paused; document.getElementById('pauseBtn').innerText=paused?'RESUME':'PAUSE'; }
+
+// Exit button returns to menu
+document.getElementById('exitBtn').onclick = () => {
+    clearInterval(timer);
+    document.getElementById('menu').style.display='block';
+    document.getElementById('controls').style.display='none';
+    document.getElementById('workout-text').innerText="Select Day";
+    document.getElementById('exercise-img').src="";
+    document.getElementById('timer').innerText="00";
+};
+</script>
+</body>
+</html>
